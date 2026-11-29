@@ -48,6 +48,19 @@ Netsplit learns the SSH host key on the first connection and pins it to that
 server profile. A changed key is rejected until you explicitly forget the saved
 host identity. IRC TLS, when enabled, remains end-to-end inside the SSH tunnel.
 
+## Connecting to ZNC
+
+Put your ZNC login in the **Server password** field using ZNC's combined
+format, and leave SASL off:
+
+```
+zncuser@clientid/network:password
+```
+
+The `@clientid` and `/network` parts are optional. If your ZNC uses a
+self-signed certificate, turn on **Accept invalid or self-signed certificates**
+for that server.
+
 ## DCC file receiving
 
 DCC file receiving is disabled by default. Enable **Receive files with DCC** in
