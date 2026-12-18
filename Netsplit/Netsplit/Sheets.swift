@@ -1184,7 +1184,6 @@ struct SettingsView: View {
 
     private var appearanceSettings: some View {
         Form {
-            appIconSettings
             Section("Chat Appearance") {
                 Picker("Theme", selection: $state.applicationAppearance) {
                     ForEach(IRCApplicationAppearance.settingsCases) { appearance in
@@ -1280,6 +1279,7 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            appIconSettings
         }
         .formStyle(.grouped)
         .padding(16)
