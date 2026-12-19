@@ -9,3 +9,12 @@ updates:
     directory: "/Netsplit" # Location of package manifests
     schedule:
       interval: "weekly"
+    # Transitive pins held back by Citadel 0.12.x and its swift-nio-ssh fork.
+    # Revisit when Citadel widens its ranges.
+    ignore:
+      - dependency-name: "github.com/apple/swift-crypto"
+        versions: [">= 4.0.0"]
+      - dependency-name: "github.com/attaswift/bigint"
+        versions: [">= 6.0.0"]
+      - dependency-name: "github.com/wellz26/swift-nio-ssh"
+        versions: [">= 0.4.0"]
