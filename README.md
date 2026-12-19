@@ -6,9 +6,38 @@ I couldn't find a macOS client that I liked, so I built this one.
 
 [<img src="https://tools.applemediaservices.com/api/badges/download-on-the-app-store/black/en-us?size=250x83" alt="Download Netsplit on the App Store" height="50">](https://apps.apple.com/us/app/netsplit/id6792029007)
 
-<p align="center">
-  <img src="docs/screenshots/netsplit-dark.png" alt="Netsplit using the dark theme" width="900">
-</p>
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/netsplit-light.png"><img src="docs/screenshots/netsplit-light.png" alt="Netsplit using the Light theme"></a>
+      <br><sub><b>Light</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/netsplit-dark.png"><img src="docs/screenshots/netsplit-dark.png" alt="Netsplit using the Dark theme"></a>
+      <br><sub><b>Dark</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <a href="docs/screenshots/netsplit-nord.png"><img src="docs/screenshots/netsplit-nord.png" alt="Netsplit using the Nord theme"></a>
+      <br><sub><b>Nord</b></sub>
+    </td>
+    <td align="center">
+      <a href="docs/screenshots/netsplit-catppuccin-mocha.png"><img src="docs/screenshots/netsplit-catppuccin-mocha.png" alt="Netsplit using the Catppuccin Mocha theme"></a>
+      <br><sub><b>Catppuccin Mocha</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <a href="docs/screenshots/netsplit-rose-pine-dawn.png"><img src="docs/screenshots/netsplit-rose-pine-dawn.png" alt="Netsplit using the Rose Pine Dawn theme"></a>
+      <br><sub><b>Rose Pine Dawn</b></sub>
+    </td>
+    <td align="center">
+      <a href="docs/screenshots/netsplit-gruvbox-dark.png"><img src="docs/screenshots/netsplit-gruvbox-dark.png" alt="Netsplit using the Gruvbox Dark theme"></a>
+      <br><sub><b>Gruvbox Dark</b></sub>
+    </td>
+  </tr>
+</table>
 
 It's 100% free and open source. Contributions welcome, throw up a PR (assuming it broadly aligns with the goals below). If changing something graphical, include a screenshot showing what the change is/does. Similarly, feel free to open an issue here for bug reports/feature requests.
 
