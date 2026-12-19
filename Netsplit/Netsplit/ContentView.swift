@@ -1465,6 +1465,7 @@ private struct ConversationView: View {
     @State private var pendingURL: PendingURL?
     @State private var showsTopic = false
     @State private var composerTextHeight: CGFloat = 18
+    @State private var topicBarHeight: CGFloat?
     @Environment(\.ircTextMetrics) private var textMetrics
 
     private var title: String { state.title(for: selection) }
@@ -1545,6 +1546,9 @@ private struct ConversationView: View {
         .padding(.horizontal, textMetrics.spacing(22))
         .padding(.vertical, textMetrics.spacing(13))
         .ircBarBackground()
+        // The member list header matches this height so both dividers form
+        // one continuous line across the window.
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { topicBarHeight = $0 }
 
         Divider()
             .ircDivider()
@@ -1647,7 +1651,11 @@ private struct ConversationView: View {
         // (automatic) background.
         .inspector(isPresented: memberListPresentation) {
             if isChannel {
-                ChannelMemberList(state: state, selection: selection)
+                ChannelMemberList(
+                    state: state,
+                    selection: selection,
+                    headerHeight: state.showsTopicBar ? topicBarHeight : nil
+                )
                     .id(selection)
                     .inspectorColumnWidth(
                         min: textMetrics.spacing(210),
@@ -2511,13 +2519,17 @@ private struct CommandTabCompletion {
 private struct ChannelMemberList: View {
     @ObservedObject var state: IRCAppState
     let selection: SidebarItem
+    /// Height of the conversation's topic bar, when it is showing. The header
+    /// here takes the same height so its divider continues the topic bar's.
+    let headerHeight: CGFloat?
     @ObservedObject private var updates: IRCRevisionSignal
     @State private var search = ""
     @Environment(\.ircTextMetrics) private var textMetrics
 
-    init(state: IRCAppState, selection: SidebarItem) {
+    init(state: IRCAppState, selection: SidebarItem, headerHeight: CGFloat?) {
         self.state = state
         self.selection = selection
+        self.headerHeight = headerHeight
         _updates = ObservedObject(wrappedValue: state.memberUpdates(for: selection))
     }
 
@@ -2532,23 +2544,25 @@ private struct ChannelMemberList: View {
         let ignoreSnapshot = state.ignoreSnapshot(for: selection)
 
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Members")
-                    .font(.system(size: textMetrics.size(16), weight: .semibold))
-                Spacer()
-                Text("\(members.count)")
-                    .font(.system(size: textMetrics.size(11), design: .monospaced))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, textMetrics.spacing(16))
-            .padding(.top, textMetrics.spacing(15))
-            .padding(.bottom, textMetrics.spacing(10))
+            VStack(alignment: .leading, spacing: textMetrics.spacing(headerHeight == nil ? 10 : 6)) {
+                HStack {
+                    Text("Members")
+                        .font(.system(size: textMetrics.size(16), weight: .semibold))
+                    Spacer()
+                    Text("\(members.count)")
+                        .font(.system(size: textMetrics.size(11), design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, textMetrics.spacing(16))
 
-            TextField("Filter members", text: $search)
-                .font(.system(size: textMetrics.size(13)))
-                .textFieldStyle(.roundedBorder)
-                .padding(.horizontal, textMetrics.spacing(12))
-                .padding(.bottom, textMetrics.spacing(10))
+                TextField("Filter members", text: $search)
+                    .font(.system(size: textMetrics.size(13)))
+                    .textFieldStyle(.roundedBorder)
+                    .padding(.horizontal, textMetrics.spacing(12))
+            }
+            .padding(.top, headerHeight == nil ? textMetrics.spacing(15) : 0)
+            .padding(.bottom, headerHeight == nil ? textMetrics.spacing(10) : 0)
+            .frame(height: headerHeight)
 
             Divider()
                 .ircDivider()
