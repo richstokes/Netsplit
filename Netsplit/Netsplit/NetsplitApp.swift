@@ -536,6 +536,14 @@ private struct MainWindowReader: NSViewRepresentable {
 
     func updateNSView(_ nsView: WindowObservingView, context: Context) {
         nsView.windowDidChange = windowDidChange
+        // Switching between built-in and custom themes rebuilds the toolbar,
+        // and SwiftUI shows the window title again. Report the window once
+        // that pass has finished so the caller can hide it again.
+        DispatchQueue.main.async { [weak nsView] in
+            guard let nsView, let window = nsView.window,
+                  window.titleVisibility != .hidden else { return }
+            nsView.windowDidChange(window)
+        }
     }
 
     final class WindowObservingView: NSView {

@@ -140,6 +140,9 @@ struct ContentView: View {
                     .frame(width: 1, height: 1)
                     .accessibilityHidden(true)
             }
+            // Liquid Glass gives every toolbar item a shared background, which
+            // turns this 1pt spacer into a visible vertical sliver.
+            .ircHidingSharedToolbarBackground()
             ToolbarItemGroup(placement: .primaryAction) {
                 if state.selectedProfile != nil {
                     Button { state.requestChannelListing() } label: {
@@ -3204,4 +3207,15 @@ private struct LinkWarningURLTextModifier: ViewModifier {
 
 #Preview {
     ContentView(state: IRCAppState()).frame(width: 1150, height: 720)
+}
+
+private extension ToolbarContent {
+    @ToolbarContentBuilder
+    func ircHidingSharedToolbarBackground() -> some ToolbarContent {
+        if #available(macOS 26.0, *) {
+            sharedBackgroundVisibility(.hidden)
+        } else {
+            self
+        }
+    }
 }
