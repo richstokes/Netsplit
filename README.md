@@ -92,40 +92,33 @@ for that server.
 
 ## DCC file receiving
 
-DCC file receiving is disabled by default. Enable **Receive files with DCC** in
-the Safety settings to allow incoming offers. Netsplit presents every offer for
-confirmation with its sender, filename, size, network endpoint, and connection
-route. After acceptance, a separate File Transfers window shows progress,
-current download speed, and an option to cancel without blocking the main chat
-window. Closing the transfer window does not cancel the download. Accepted files
-are saved to Downloads without replacing existing files by default. The Safety
-settings can select another persistent download folder or prompt for a folder
-after each accepted offer. Downloaded files are marked as internet downloads so
-macOS keeps its normal Gatekeeper protections in place.
+Off by default. Turn on **Receive files with DCC** in the Safety settings to
+allow incoming offers.
 
-DCC itself is unencrypted, and a direct transfer can reveal your IP address to
-the sender. When the IRC network profile uses an SSH tunnel, Netsplit routes its
-DCC connections through the same SSH server. This receive-only implementation
-supports active `DCC SEND` offers; passive/reverse offers are not yet supported.
+- Every offer asks for confirmation first, showing the sender, filename, size and where the connection goes
+- Accepted transfers run in a separate File Transfers window with progress, speed and a cancel button. Closing that window does not cancel the download
+- Files are saved to Downloads and never overwrite existing files. You can pick another folder, or be asked each time, in the Safety settings
+- Downloads are marked as coming from the internet, so Gatekeeper still applies
+
+DCC is unencrypted, and a direct transfer can reveal your IP address to the
+sender. If the server profile uses an SSH tunnel, DCC connections go through the
+same SSH server. Only active `DCC SEND` offers are supported; passive/reverse
+offers are not supported yet.
 
 ## On-connect commands
 
-Each server profile can run two ordered lists of commands after registration.
-The pre-join phase is useful for identifying with NickServ or performing other
-account setup before protected channels are joined. The post-join phase runs
-after retained and favorite channel join attempts complete, making it suitable
-for ChanServ requests, modes, topics, and other channel setup. Client commands
-such as `/msg NickServ IDENTIFY ...` and raw IRC commands are both accepted.
-Both command lists are stored in the macOS Keychain because they may contain
-passwords. Chat messages sent by these commands and their server echoes are
-kept out of transcripts. Error replies that identify these messages are
-redacted. Editing a profile preserves credentials that could not be read
-from Keychain, and a failed save keeps the editor open for retry.
+Each server profile can run two lists of commands after connecting:
 
-Commands are sent 0.5 seconds apart. Netsplit waits 2 seconds after the final
-pre-join command before joining channels. Post-join commands begin after the
-server confirms or rejects each automatic join attempt, with a 20-second
-fallback for servers that leave a join request unanswered.
+- Pre-join runs before channels are joined. Use it for NickServ identification and other account setup
+- Post-join runs once the automatic channel joins have finished. Use it for ChanServ requests, modes and topics
+
+Both client commands (`/msg NickServ IDENTIFY ...`) and raw IRC commands work.
+Because they may contain passwords, the lists are stored in the macOS Keychain,
+and the messages they send are kept out of transcripts.
+
+Commands are sent 0.5 seconds apart, with a 2 second pause after the last
+pre-join command before channels are joined. Post-join commands wait for the
+server to answer each join, or 20 seconds if it never does.
 
 ## Keyboard shortcuts
 
