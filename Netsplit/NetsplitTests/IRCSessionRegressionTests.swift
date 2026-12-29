@@ -359,6 +359,57 @@ struct IRCSessionRegressionTests {
         #expect(!context.allMessages.contains { $0.text.hasPrefix("Rejoining ") || $0.text.hasPrefix("Joining ") })
     }
 
+    @Test("Reconnects without conversation in between share one line covering the whole gap")
+    func reconnectNotice() async throws {
+        let server = try SessionTestServer()
+        defer { server.stop() }
+        server.confirmsJoins = true
+        try await waitForSessionCondition { server.port != nil }
+        let context = try SessionTestContext(port: #require(server.port))
+        defer { context.close() }
+        func joined() -> Bool { context.state.isJoinedChannel(named: "#chat", on: context.profile.id) }
+        context.state.connect(context.profile)
+        try await waitForSessionCondition { context.isOnline }
+        context.state.send("/join #chat", to: context.serverItem)
+        try await waitForSessionCondition { joined() }
+        let item = SidebarItem.channel(try #require(context.state.channels.first { $0.name == "#chat" }).id)
+        #expect(context.messages(in: item).map(\.text) == ["You joined #chat."])
+
+        // The connection dies during sleep, so the gap starts at sleep.
+        let sleep = Date(timeIntervalSinceNow: -600)
+        context.state.systemWillSleep(at: sleep)
+        server.dropConnection()
+        try await waitForSessionCondition { !joined() }
+        context.state.systemDidWake()
+        context.state.reconnect(context.profile)
+        try await waitForSessionCondition { joined() }
+        func notices() -> [IRCMessage] {
+            context.messages(in: item).filter { $0.channelEventKind == .reconnect }
+        }
+        #expect(notices().map(\.offlineSince) == [sleep])
+
+        // Channel events do not separate reconnects.
+        server.send(":Bob!u@h JOIN #chat")
+        try await server.synchronize()
+        context.state.reconnect(context.profile)
+        try await waitForSessionCondition { joined() }
+        #expect(notices().map(\.offlineSince) == [sleep])
+        #expect(context.messages(in: item).last?.channelEventKind == .reconnect)
+
+        // Conversation does, and an answered wake probe retires the sleep time.
+        server.send(":Alice!u@h PRIVMSG #chat :Hello")
+        try await server.synchronize()
+        context.state.systemWillSleep(at: sleep)
+        context.state.systemDidWake()
+        server.send(":review PONG review :probe")
+        try await server.synchronize()
+        let reconnectStart = Date()
+        context.state.reconnect(context.profile)
+        try await waitForSessionCondition { joined() }
+        #expect(notices().count == 2)
+        #expect(try #require(notices().last?.offlineSince) >= reconnectStart)
+    }
+
     @Test("Unrelated or malformed redirects do not consume a pending join", arguments: [
         ":review 470 ReviewUser #other ##chat :Forwarding",
         ":review 470 ReviewUser #chat #CHAT :Forwarding",
@@ -1006,6 +1057,8 @@ private final class SessionTestServer {
     func send(_ line: String) {
         connection?.send(content: Data((line + "\r\n").utf8), completion: .contentProcessed { _ in })
     }
+
+    func dropConnection() { connection?.cancel() }
 
     func synchronize() async throws {
         let token = "test-fence-\(UUID().uuidString)"

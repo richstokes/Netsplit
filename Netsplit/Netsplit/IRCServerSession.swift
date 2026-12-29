@@ -10,6 +10,9 @@ struct IRCServerSession {
     var automaticJoins: IRCOnConnectJoinTracker?
     var nickname: String?
     var registeredAt: Date?
+    /// When the system went to sleep, until the server answers a probe after
+    /// wake. If it never does, the session was lost at this point.
+    var unverifiedSince: Date?
     var terminalError: String?
     var attemptedNicknameSuffixes = Set<Int>()
     var sourcePrefix: String?

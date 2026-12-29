@@ -1360,7 +1360,7 @@ struct SettingsView: View {
         case .alwaysShow:
             return "Shows routine activity in every channel. Failed joins and kicks of you are always shown."
         case .hideInBusyChannels:
-            return "Hides routine activity in channels with \(IRCChannelEventVisibility.busyChannelMemberThreshold) or more members. Failed joins and kicks of you are always shown."
+            return "Hides routine activity in channels with \(IRCChannelEventVisibility.busyChannelMemberThreshold) or more members. Failed joins, kicks of you, and your reconnects are always shown."
         case .alwaysHide:
             return "Hides routine activity in every channel. Failed joins and kicks of you are always shown."
         }

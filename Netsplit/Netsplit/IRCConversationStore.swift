@@ -78,9 +78,9 @@ final class IRCConversationStore: ObservableObject {
         for item in items { remove(item) }
     }
 
-    func disconnectChannels(on serverID: UUID) {
+    func disconnectChannels(on serverID: UUID, since date: Date = Date()) {
         for conversation in channels where conversation.serverID == serverID {
-            channel(conversation.id)?.disconnect()
+            channel(conversation.id)?.disconnect(since: date)
         }
     }
 

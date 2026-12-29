@@ -1911,6 +1911,26 @@ struct IRCModelsAndPolicyTests {
         #expect(IRCChannelEventVisibility.hideInBusyChannels.shouldShow(memberCount: 99))
         #expect(!IRCChannelEventVisibility.hideInBusyChannels.shouldShow(memberCount: 100))
         #expect(!IRCChannelEventVisibility.hideInBusyChannels.shouldShow(memberCount: 1_000))
+        #expect(IRCChannelEventVisibility.hideInBusyChannels.shouldShow(.reconnect, memberCount: 1_000))
+        #expect(!IRCChannelEventVisibility.hideInBusyChannels.shouldShow(.join, memberCount: 1_000))
+        #expect(!IRCChannelEventVisibility.alwaysHide.shouldShow(.reconnect, memberCount: 1))
+    }
+
+    @Test("Reconnect notices describe the offline gap")
+    func describesReconnectGap() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let end = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 29, hour: 12, minute: 35, second: 30)))
+        func text(secondsOffline: TimeInterval) -> String {
+            IRCReconnectNotice.text(
+                offlineSince: end.addingTimeInterval(-secondsOffline), until: end,
+                calendar: calendar, locale: Locale(identifier: "en_US")
+            ).replacingOccurrences(of: "\u{202F}", with: " ")
+        }
+        #expect(text(secondsOffline: 300) == "You reconnected. Messages from 12:30 PM to 12:35 PM may be missing.")
+        #expect(text(secondsOffline: 5) == "You reconnected. Messages around 12:35 PM may be missing.")
+        let overnight = text(secondsOffline: 86_400)
+        #expect(overnight.contains("Dec 28") && overnight.contains("Dec 29"))
     }
 
     @Test("Decorated messages retain the nickname used for color selection")

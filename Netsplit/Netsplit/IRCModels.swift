@@ -238,6 +238,11 @@ enum IRCChannelEventVisibility: String, CaseIterable, Identifiable {
             return false
         }
     }
+
+    /// A reconnect marks a gap in the transcript, so a busy channel shows it.
+    func shouldShow(_ kind: IRCChannelEventKind, memberCount: Int) -> Bool {
+        kind == .reconnect ? self != .alwaysHide : shouldShow(memberCount: memberCount)
+    }
 }
 
 enum IRCChannelEventKind: Hashable {
@@ -248,6 +253,33 @@ enum IRCChannelEventKind: Hashable {
     case topic
     case mode
     case kick
+    case reconnect
+}
+
+enum IRCReconnectNotice {
+    static func text(
+        offlineSince start: Date,
+        until end: Date,
+        calendar: Calendar = .autoupdatingCurrent,
+        locale: Locale = .autoupdatingCurrent
+    ) -> String {
+        var style = calendar.isDate(start, inSameDayAs: end)
+            ? Date.FormatStyle(date: .omitted, time: .shortened)
+            : Date.FormatStyle().month(.abbreviated).day().hour().minute()
+        style.calendar = calendar
+        style.timeZone = calendar.timeZone
+        style.locale = locale
+        let startText = start.formatted(style)
+        let endText = end.formatted(style)
+        let gap = startText == endText ? "around \(endText)" : "from \(startText) to \(endText)"
+        return "You reconnected. Messages \(gap) may be missing."
+    }
+
+    /// The previous notice, if only channel events have followed it.
+    static func noticeToReplace(in messages: [IRCMessage]) -> IRCMessage? {
+        let last = messages.last { $0.channelEventKind == nil || $0.channelEventKind == .reconnect }
+        return last?.channelEventKind == .reconnect ? last : nil
+    }
 }
 
 enum IRCNoticeRoutingPolicy {
@@ -781,6 +813,8 @@ struct IRCMessage: Identifiable, Hashable {
     var channelTypes: Set<Character>?
     var channelEventKind: IRCChannelEventKind?
     var channelMemberCount: Int?
+    /// The start of the gap described by a reconnect event.
+    var offlineSince: Date?
     var nicknameColorKey: String?
     var ircv3Tags: [IRCMessageTag] = []
 

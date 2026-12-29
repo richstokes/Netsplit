@@ -6,6 +6,9 @@ final class IRCChannelState {
     var joinKey: String?
     var topic: String? { willSet { onChange?() } }
     var onChange: (() -> Void)?
+    /// When a joined channel lost its connection. Survives failed retries and
+    /// is cleared by the next confirmed join.
+    private(set) var offlineSince: Date?
 
     /// Replacing this value clears every piece of live membership/request state.
     private struct Session {
@@ -38,10 +41,19 @@ final class IRCChannelState {
 
     func invalidateMembers() { memberSignal?.advance() }
 
-    func disconnect() {
+    func disconnect(since date: Date = Date()) {
         onChange?()
+        if session.joinedAt != nil { offlineSince = date }
         session = Session()
         invalidateMembers()
+    }
+
+    /// Marks the channel joined and returns when it went offline, if this join
+    /// restores a channel that was lost with its connection.
+    func confirmJoin() -> Date? {
+        joinedAt = ContinuousClock().now
+        defer { offlineSince = nil }
+        return offlineSince
     }
 
     func prepareToJoin(topic: String, key: String?) {

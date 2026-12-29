@@ -1046,7 +1046,7 @@ final class IRCAppState: ObservableObject {
     /// Preserve established transports through sleep, but pause app-level
     /// watchdogs and reconnect work until the system is fully awake. On wake,
     /// each established session is validated with a staggered IRC heartbeat.
-    func systemWillSleep() {
+    func systemWillSleep(at date: Date = Date()) {
         let reconnectingServerIDs = Set(scheduledReconnects.keys)
         let serverIDsToRestore = Set(connections.keys.filter { serverID in
             IRCSystemSleepPolicy.shouldRestoreConnection(
@@ -1070,6 +1070,10 @@ final class IRCAppState: ObservableObject {
             // session that still needs its reconnect history forgiven.
             reconnectStabilityGenerations.removeValue(forKey: serverID)
             connections[serverID]?.systemWillSleep()
+            // Keep the earliest sleep if the previous wake was never verified.
+            if let session = sessions[serverID], session.registeredAt != nil, session.unverifiedSince == nil {
+                sessions[serverID]?.unverifiedSince = date
+            }
         }
         Self.connectionLogger.info(
             "System sleep paused sessions=\(serverIDsToRestore.count, privacy: .public) reconnects=\(reconnectingServerIDs.count, privacy: .public)"
@@ -1459,8 +1463,8 @@ final class IRCAppState: ObservableObject {
         let messages = conversationStore.messages(for: item)
         guard case .channel = item, visibility != .alwaysShow else { return messages }
         return messages.filter { message in
-            guard message.channelEventKind != nil else { return true }
-            return visibility.shouldShow(memberCount: message.channelMemberCount ?? 0)
+            guard let kind = message.channelEventKind else { return true }
+            return visibility.shouldShow(kind, memberCount: message.channelMemberCount ?? 0)
         }
     }
 
@@ -2781,6 +2785,8 @@ final class IRCAppState: ObservableObject {
             )
             runPostRegistrationSequence(for: profile)
             openPendingIRCURLTargets(for: profile)
+        case "PONG":
+            if !systemSleepState.isSleeping { sessions[profile.id]?.unverifiedSince = nil }
         case "005":
             updateServerFeatures(from: wire, serverID: profile.id)
         case "BATCH":
@@ -3051,7 +3057,7 @@ final class IRCAppState: ObservableObject {
                 )
                 addMember(member, to: channel.id)
                 if identifiersEqual(sender, nickname(for: profile), serverID: profile.id) {
-                    conversationStore.channel(channel.id)?.joinedAt = ContinuousClock().now
+                    let offlineSince = conversationStore.channel(channel.id)?.confirmJoin()
                     let pendingJoin = sessions[profile.id, default: .init()].requests.joins.removeValue(forKey: joinKey(serverID: profile.id, channel: channelName))
                     if let pendingJoin {
                         conversationStore.removeMessage(matchingID: pendingJoin.statusMessageID, from: .channel(channel.id))
@@ -3065,9 +3071,13 @@ final class IRCAppState: ObservableObject {
                             selection = confirmedSelection
                         }
                     }
-                    let topic = pendingJoin?.topic.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    let topicSuffix = topic.isEmpty ? "" : " Topic: \(topic)"
-                    appendChannelEvent("Joined \(channelName).\(topicSuffix)", kind: .join, channelID: channel.id)
+                    if let offlineSince {
+                        appendReconnectEvent(offlineSince: offlineSince, channelID: channel.id)
+                    } else {
+                        let topic = pendingJoin?.topic.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                        let topicSuffix = topic.isEmpty ? "" : " Topic: \(topic)"
+                        appendChannelEvent("You joined \(channelName).\(topicSuffix)", kind: .join, channelID: channel.id)
+                    }
                     if let sessionID = sessions[profile.id]?.id {
                         for name in [channelName] + (pendingJoin?.redirectedFromChannels ?? []) {
                             completeAutomaticJoinAttempt(name, for: profile, sessionID: sessionID)
@@ -4338,7 +4348,7 @@ final class IRCAppState: ObservableObject {
     private func prepareChannelsForDisconnectedSession(for serverID: UUID) {
         resetPendingRequests(for: serverID)
         removePendingDCCFileOffers(for: serverID)
-        conversationStore.disconnectChannels(on: serverID)
+        conversationStore.disconnectChannels(on: serverID, since: sessions[serverID]?.unverifiedSince ?? Date())
     }
 
     private func removeConversations(for serverID: UUID) {
@@ -4944,19 +4954,38 @@ final class IRCAppState: ObservableObject {
         _ text: String,
         kind: IRCChannelEventKind? = nil,
         channelID: UUID,
-        memberCount: Int? = nil
+        memberCount: Int? = nil,
+        offlineSince: Date? = nil
     ) {
         let resolvedMemberCount = memberCount ?? conversationStore.channel(channelID)?.members.count ?? 0
-        guard kind == nil || channelEventVisibility.shouldShow(memberCount: resolvedMemberCount) else { return }
+        if let kind, !channelEventVisibility.shouldShow(kind, memberCount: resolvedMemberCount) { return }
         append(
             IRCMessage(
                 sender: "•",
                 text: text,
                 isSystem: true,
                 channelEventKind: kind,
-                channelMemberCount: resolvedMemberCount
+                channelMemberCount: resolvedMemberCount,
+                offlineSince: offlineSince
             ),
             for: .channel(channelID)
+        )
+    }
+
+    /// Reports a rejoin after a lost connection. Repeated reconnects with no
+    /// conversation in between share one line covering the whole gap.
+    private func appendReconnectEvent(offlineSince: Date, channelID: UUID) {
+        let item = SidebarItem.channel(channelID)
+        var gapStart = offlineSince
+        if let previous = IRCReconnectNotice.noticeToReplace(in: conversationStore.messages(for: item)) {
+            gapStart = min(gapStart, previous.offlineSince ?? gapStart)
+            conversationStore.removeMessage(matchingID: previous.id, from: item)
+        }
+        appendChannelEvent(
+            IRCReconnectNotice.text(offlineSince: gapStart, until: Date()),
+            kind: .reconnect,
+            channelID: channelID,
+            offlineSince: gapStart
         )
     }
 
