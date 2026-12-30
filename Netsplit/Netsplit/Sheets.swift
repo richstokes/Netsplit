@@ -1028,7 +1028,7 @@ struct ChannelBrowser: View {
         let behavior = IRCChannelBrowserJoinBehavior(
             modifierFlags: NSApp.currentEvent?.modifierFlags ?? []
         )
-        state.join(channel, selectConversation: behavior.selectsConversation)
+        state.joinFromChannelBrowser(channel, selectConversation: behavior.selectsConversation)
         if !behavior.keepsBrowserOpen {
             dismiss()
         }

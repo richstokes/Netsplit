@@ -1667,14 +1667,18 @@ final class IRCAppState: ObservableObject {
         }
     }
 
-    func join(_ listing: ChannelListing, selectConversation: Bool = true) {
-        guard let profile = selectedProfile else { return }
-        join(
-            listing,
-            on: profile,
-            selectConversation: selectConversation,
-            destination: selection ?? .server(profile.id)
-        )
+    func joinFromChannelBrowser(_ listing: ChannelListing, selectConversation: Bool = true) {
+        // The browser can be opened from the sidebar for a network that isn't selected.
+        guard let profile = channelBrowserProfile else { return }
+        let destination: SidebarItem
+        if let selection, selectedProfile?.id == profile.id {
+            destination = selection
+        } else {
+            destination = .server(profile.id)
+            // A confirmed join only opens the channel if its destination is still selected.
+            if selectConversation { selection = destination }
+        }
+        join(listing, on: profile, selectConversation: selectConversation, destination: destination)
     }
 
     func joinChannel(named channelName: String, from item: SidebarItem) {

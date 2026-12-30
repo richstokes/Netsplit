@@ -644,6 +644,64 @@ struct IRCSessionRegressionTests {
         #expect(context.allMessages.contains { $0.text == "INFO: Unrelated visible reply" })
     }
 
+    @Test("Channel browser joins use the browsed network, not the selected one", arguments: [true, false])
+    func channelBrowserJoinTargetsBrowsedNetwork(selectConversation: Bool) async throws {
+        let selectedServer = try SessionTestServer()
+        let browsedServer = try SessionTestServer()
+        defer { selectedServer.stop(); browsedServer.stop() }
+        browsedServer.confirmsJoins = true
+        try await waitForSessionCondition { selectedServer.port != nil && browsedServer.port != nil }
+        let context = try SessionTestContext(port: #require(selectedServer.port))
+        defer { context.close() }
+        let browsedID = UUID()
+        let result = context.state.addProfile(
+            id: browsedID, name: "Browsed Server", hostname: "127.0.0.1",
+            port: try #require(browsedServer.port), useTLS: false, autoConnect: false,
+            nicknameOverride: "", realNameOverride: "", mentionNotificationsOverride: nil,
+            credentials: .init(), useSASL: false, saslUsername: "", useSSHTunnel: false,
+            sshHostname: "", sshPort: 22, sshUsername: "", sshKeyFilename: nil
+        )
+        #expect(result.succeeded)
+        let browsedProfile = try #require(context.state.profiles.first { $0.id == browsedID })
+        defer { context.state.disconnect(browsedProfile) }
+        context.state.connect(context.profile)
+        context.state.connect(browsedProfile)
+        try await waitForSessionCondition {
+            context.isOnline && context.state.canBrowseChannels(for: browsedProfile)
+        }
+        context.state.selection = context.serverItem
+
+        context.state.requestChannelListing(for: browsedProfile)
+        #expect(context.state.selection == context.serverItem)
+        context.state.joinFromChannelBrowser(
+            ChannelListing(name: "#browsed", userCount: 1, topic: ""),
+            selectConversation: selectConversation
+        )
+        try await waitForSessionCondition { context.state.isJoinedChannel(named: "#browsed", on: browsedID) }
+        try await selectedServer.synchronize()
+
+        #expect(browsedServer.lines.contains("JOIN #browsed"))
+        #expect(!selectedServer.lines.contains("JOIN #browsed"))
+        let channel = try #require(context.state.channels.first { $0.name == "#browsed" })
+        #expect(channel.serverID == browsedID)
+        #expect(context.state.selection == (selectConversation ? .channel(channel.id) : context.serverItem))
+
+        // Rejections are reported on the browsed network too.
+        browsedServer.confirmsJoins = false
+        browsedServer.joinRejection = "473"
+        context.state.selection = context.serverItem
+        context.state.joinFromChannelBrowser(
+            ChannelListing(name: "#private", userCount: 1, topic: ""),
+            selectConversation: selectConversation
+        )
+        let browsedItem = SidebarItem.server(browsedID)
+        try await waitForSessionCondition {
+            context.messages(in: browsedItem).contains { $0.text.contains("Could not join #private") }
+        }
+        #expect(!context.messages(in: context.serverItem).contains { $0.text.contains("#private") })
+        #expect(context.state.selection == (selectConversation ? browsedItem : context.serverItem))
+    }
+
     @Test("Large channel lists retain all unique entries and sort on completion")
     func channelListIngestion() async throws {
         let server = try SessionTestServer()
