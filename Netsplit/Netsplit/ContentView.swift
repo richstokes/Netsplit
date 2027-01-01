@@ -635,7 +635,20 @@ private struct SidebarView: View {
 
             ForEach(state.activeProfiles) { profile in
                 Section {
-                    ServerRow(profile: profile, state: state)
+                    ServerRow(
+                        profile: profile,
+                        state: state,
+                        isCollapsible: state.activeProfiles.count > 1,
+                        isCollapsed: collapsedProfileIDs.contains(profile.id)
+                    ) {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            if collapsedProfileIDs.contains(profile.id) {
+                                collapsedProfileIDs.remove(profile.id)
+                            } else {
+                                collapsedProfileIDs.insert(profile.id)
+                            }
+                        }
+                    }
                         .tag(SidebarItem.server(profile.id))
                         .background(IRCSidebarRowMarker(item: .server(profile.id)))
                         .contextMenu {
@@ -647,7 +660,8 @@ private struct SidebarView: View {
                             SidebarChannelLabel(
                                 channel: channel,
                                 isFavorite: state.isFavorite(channel),
-                                isMuted: state.isMuted(channel)
+                                isMuted: state.isMuted(channel),
+                                isSelected: listSelection == .channel(channel.id)
                             )
                                 .accessibilityElement(children: .combine)
                                 .accessibilityLabel(channel.name)
@@ -693,7 +707,11 @@ private struct SidebarView: View {
                                         .accessibilityHidden(true)
                                 }
                             }
-                                .foregroundStyle(message.hasUnread ? Color.primary : Color.secondary)
+                                .foregroundStyle(
+                                    message.hasUnread || listSelection == .directMessage(message.id)
+                                        ? Color.primary
+                                        : Color.secondary
+                                )
                                 .font(.system(size: textMetrics.size(15), weight: message.hasUnread ? .semibold : .regular))
                                 .padding(.vertical, textMetrics.spacing(1.5))
                                 .tag(SidebarItem.directMessage(message.id))
@@ -719,26 +737,6 @@ private struct SidebarView: View {
                                     }
                                 }
                         }
-                    }
-                } header: {
-                    SidebarServerHeader(
-                        name: profile.name,
-                        isCollapsible: state.activeProfiles.count > 1,
-                        isCollapsed: collapsedProfileIDs.contains(profile.id),
-                        activity: state.activity(for: profile)
-                    ) {
-                        withAnimation(.easeInOut(duration: 0.16)) {
-                            if collapsedProfileIDs.contains(profile.id) {
-                                collapsedProfileIDs.remove(profile.id)
-                            } else {
-                                collapsedProfileIDs.insert(profile.id)
-                            }
-                        }
-                    }
-                    .font(.system(size: textMetrics.size(11), weight: .semibold))
-                    .textCase(nil)
-                    .contextMenu {
-                        serverContextMenu(for: profile)
                     }
                 }
             }
@@ -969,57 +967,13 @@ private struct IgnoredUsersView: View {
     }
 }
 
-private struct SidebarServerHeader: View {
-    let name: String
-    let isCollapsible: Bool
-    let isCollapsed: Bool
-    let activity: IRCServerActivity
-    let onToggle: () -> Void
-    @Environment(\.ircTextMetrics) private var textMetrics
-    @Environment(\.ircThemePalette) private var themePalette
-
-    private var accent: Color { themePalette?.accent ?? Color.accentColor }
-
-    var body: some View {
-        if isCollapsible {
-            Button(action: onToggle) {
-                HStack(spacing: 5) {
-                    Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
-                        .font(.system(size: textMetrics.size(9), weight: .semibold))
-                        .frame(width: textMetrics.spacing(10))
-                    Text(name)
-                    Spacer(minLength: 0)
-                    if isCollapsed, let indicator = activity.indicator {
-                        Image(systemName: indicator == .mention ? "at.circle.fill" : "circle.fill")
-                            .font(.system(size: textMetrics.size(indicator == .mention ? 10 : 7), weight: .semibold))
-                            .foregroundStyle(indicator == .mention ? accent : Color.primary)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("\(name) server")
-            .accessibilityValue(accessibilityValue)
-            .accessibilityHint(isCollapsed ? "Shows this server's conversations" : "Hides this server's conversations")
-        } else {
-            Text(name)
-        }
-    }
-
-    private var accessibilityValue: String {
-        let disclosureState = isCollapsed ? "Collapsed" : "Expanded"
-        guard isCollapsed, let activityDescription = activity.accessibilityDescription else {
-            return disclosureState
-        }
-        return "\(disclosureState), \(activityDescription)"
-    }
-}
-
 private struct SidebarChannelLabel: View {
     let channel: Conversation
     let isFavorite: Bool
     let isMuted: Bool
+    /// The open conversation is always read, so without this it would take the
+    /// dimmed "nothing new" color and be the hardest row to find.
+    let isSelected: Bool
 
     @Environment(\.ircTextMetrics) private var textMetrics
     @Environment(\.ircThemePalette) private var themePalette
@@ -1055,7 +1009,11 @@ private struct SidebarChannelLabel: View {
                     .accessibilityHidden(true)
             }
         }
-        .foregroundStyle(channel.hasMention ? accent : (channel.hasUnread ? Color.primary : Color.secondary))
+        .foregroundStyle(
+            channel.hasMention
+                ? accent
+                : (channel.hasUnread || isSelected ? Color.primary : Color.secondary)
+        )
         .font(.system(size: textMetrics.size(15), weight: channel.hasUnread ? .semibold : .regular))
         .padding(.vertical, textMetrics.spacing(1.5))
         .task(id: channel.hasMention ? channel.mentionRevision : nil) {
@@ -1089,9 +1047,14 @@ private struct SidebarChannelLabel: View {
     }
 }
 
+/// One row per network: it is both the group heading for the conversations
+/// below it and the selectable item that opens the server's own transcript.
 private struct ServerRow: View {
     let profile: ServerProfile
     @ObservedObject var state: IRCAppState
+    let isCollapsible: Bool
+    let isCollapsed: Bool
+    let onToggle: () -> Void
     @Environment(\.ircTextMetrics) private var textMetrics
     @Environment(\.ircThemePalette) private var themePalette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1111,41 +1074,93 @@ private struct ServerRow: View {
         state.isAutomaticReconnectPaused(profile) ? .orange : state.status(for: profile).tint
     }
 
+    /// The green dot already says "connected"; the line of text is kept for
+    /// the states that need explaining.
+    private var showsStatusText: Bool {
+        state.status(for: profile) != .online
+            || state.isAutomaticReconnectPaused(profile)
+            || state.isWaitingToReconnect(profile)
+    }
+
+    private var accent: Color { themePalette?.accent ?? Color.accentColor }
+
     var body: some View {
         HStack(spacing: 9) {
-            Image(systemName: state.status(for: profile) == .online ? "circle.inset.filled" : "circle")
-                .font(.system(size: textMetrics.size(12)))
-                .foregroundStyle(statusTint)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(profile.hostname)
-                    .font(.system(size: textMetrics.size(15)))
-                Text(statusText)
-                    .font(.system(size: textMetrics.size(11)))
-                    .foregroundStyle(.secondary)
+            HStack(spacing: 9) {
+                Image(systemName: state.status(for: profile) == .online ? "circle.inset.filled" : "circle")
+                    .font(.system(size: textMetrics.size(12)))
+                    .foregroundStyle(statusTint)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(profile.name)
+                        .font(.system(size: textMetrics.size(14), weight: .semibold))
+                        .lineLimit(1)
+                    if showsStatusText {
+                        Text(statusText)
+                            .font(.system(size: textMetrics.size(11)))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(profile.name) server")
+            .accessibilityValue(accessibilityValue)
+
             Spacer(minLength: 0)
+
             if unreadInviteCount > 0 {
                 Image(systemName: "envelope.badge.fill")
                     .font(.system(size: textMetrics.size(13), weight: .semibold))
-                    .foregroundStyle(themePalette?.accent ?? Color.accentColor)
+                    .foregroundStyle(accent)
                     .opacity(isInvitePulseDimmed ? 0.35 : 1)
                     .accessibilityHidden(true)
             }
+
+            if isCollapsible {
+                if isCollapsed, let indicator = activity.indicator {
+                    Image(systemName: indicator == .mention ? "at.circle.fill" : "circle.fill")
+                        .font(.system(size: textMetrics.size(indicator == .mention ? 10 : 7), weight: .semibold))
+                        .foregroundStyle(indicator == .mention ? accent : Color.primary)
+                        .accessibilityHidden(true)
+                }
+                Button(action: onToggle) {
+                    Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
+                        .font(.system(size: textMetrics.size(9), weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: textMetrics.spacing(16), height: textMetrics.spacing(16))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(isCollapsed ? "Show conversations" : "Hide conversations")
+                .accessibilityLabel("\(profile.name) conversations")
+                .accessibilityValue(disclosureAccessibilityValue)
+                .accessibilityHint(isCollapsed ? "Shows this server's conversations" : "Hides this server's conversations")
+            }
         }
-        .padding(.vertical, textMetrics.spacing(1))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(profile.hostname)
-        .accessibilityValue(accessibilityValue)
+        .padding(.vertical, textMetrics.spacing(2))
+        .help(profile.hostname)
         .task(id: unreadInviteCount > 0 ? unreadInviteCount : nil) {
             await pulseInvite()
         }
+    }
+
+    private var activity: IRCServerActivity {
+        state.activity(for: profile)
     }
 
     private var accessibilityValue: String {
         guard unreadInviteCount > 0 else { return statusText }
         let invitations = unreadInviteCount == 1 ? "channel invitation" : "channel invitations"
         return "\(statusText), \(unreadInviteCount) unread \(invitations)"
+    }
+
+    private var disclosureAccessibilityValue: String {
+        let disclosureState = isCollapsed ? "Collapsed" : "Expanded"
+        guard isCollapsed, let activityDescription = activity.accessibilityDescription else {
+            return disclosureState
+        }
+        return "\(disclosureState), \(activityDescription)"
     }
 
     @MainActor
@@ -1218,18 +1233,40 @@ private struct ConnectionCenterView: View {
                         .controlSize(textMetrics.scale > 1.15 ? .large : .regular)
                 }
 
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Server Profiles")
-                        .font(.system(size: textMetrics.size(20), weight: .semibold))
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
-                        ForEach(IRCServerOrdering.alphabetically(state.storedProfiles)) { profile in
-                            ServerProfileCard(
-                                profile: profile,
-                                state: state,
-                                editingProfile: $editingProfile,
-                                ignoresProfile: $ignoresProfile,
-                                requestProfileDeletion: requestProfileDeletion
-                            )
+                let profiles = IRCServerOrdering.alphabetically(state.storedProfiles)
+                let activeProfiles = profiles.filter { state.isActive($0) }
+                let idleProfiles = profiles.filter { !state.isActive($0) }
+
+                if !activeProfiles.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        sectionTitle("Active")
+                        LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
+                            ForEach(activeProfiles) { profile in
+                                ServerProfileCard(
+                                    profile: profile,
+                                    state: state,
+                                    editingProfile: $editingProfile,
+                                    ignoresProfile: $ignoresProfile,
+                                    requestProfileDeletion: requestProfileDeletion
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if !idleProfiles.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        sectionTitle(activeProfiles.isEmpty ? "Server Profiles" : "Other Profiles")
+                        LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
+                            ForEach(idleProfiles) { profile in
+                                ServerProfileTile(
+                                    profile: profile,
+                                    state: state,
+                                    editingProfile: $editingProfile,
+                                    ignoresProfile: $ignoresProfile,
+                                    requestProfileDeletion: requestProfileDeletion
+                                )
+                            }
                         }
                     }
                 }
@@ -1238,6 +1275,12 @@ private struct ConnectionCenterView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .ircWindowBackground()
+    }
+
+    private func sectionTitle(_ title: LocalizedStringKey) -> some View {
+        Text(title)
+            .font(.system(size: textMetrics.size(20), weight: .semibold))
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -1279,12 +1322,7 @@ private struct ServerProfileCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: textMetrics.spacing(16)) {
             HStack(alignment: .top) {
-                Image(systemName: profile.useTLS ? "lock.shield.fill" : "network")
-                    .font(.system(size: textMetrics.size(20), weight: .medium))
-                    .foregroundStyle(profile.useTLS ? Color.accentColor : Color.secondary)
-                    .frame(width: textMetrics.spacing(36), height: textMetrics.spacing(36))
-                    .background(Color.accentColor.opacity(profile.useTLS ? 0.12 : 0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .accessibilityHidden(true)
+                ServerProfileIcon(profile: profile, glyphSize: 20, side: 36, cornerRadius: 10)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(profile.name)
                         .font(.system(size: textMetrics.size(17), weight: .semibold))
@@ -1393,25 +1431,158 @@ private struct ServerProfileCard: View {
         }
         .shadow(color: .black.opacity(0.06), radius: 8, y: 3)
         .contextMenu {
-            Button("Edit Profile…", systemImage: "pencil") {
-                editingProfile = profile
-            }
-            if !state.ignoredNicknames(for: profile).isEmpty {
-                Button("Show Ignores…", systemImage: "person.slash") {
-                    ignoresProfile = profile
+            ServerProfileContextMenu(
+                profile: profile,
+                state: state,
+                editingProfile: $editingProfile,
+                ignoresProfile: $ignoresProfile,
+                requestProfileDeletion: requestProfileDeletion
+            )
+        }
+    }
+}
+
+/// A profile that is not connected: one line with its actions, so a long list
+/// of presets stays out of the way of the networks in use.
+private struct ServerProfileTile: View {
+    let profile: ServerProfile
+    @ObservedObject var state: IRCAppState
+    @Binding var editingProfile: ServerProfile?
+    @Binding var ignoresProfile: ServerProfile?
+    let requestProfileDeletion: (ServerProfile) -> Void
+    @Environment(\.ircTextMetrics) private var textMetrics
+    @Environment(\.ircThemePalette) private var themePalette
+
+    private var securityDescription: String {
+        if profile.skipsCertificateVerification { return "TLS, certificate not verified" }
+        return profile.useTLS ? "TLS encrypted" : "Plain-text IRC"
+    }
+
+    /// TLS is the norm, so only the exceptions get a warning mark. The tile is
+    /// too narrow to spell them out; the tooltip does.
+    private var warnsAboutSecurity: Bool {
+        !profile.useTLS || profile.skipsCertificateVerification
+    }
+
+    private var summary: String {
+        var parts = [profile.hostname, securityDescription, "Port \(profile.port)"]
+        if profile.useSSHTunnel == true, let sshHostname = profile.sshHostname {
+            parts.append("SSH via \(sshHostname):\(profile.sshPort ?? 22)")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        HStack(spacing: textMetrics.spacing(12)) {
+            HStack(spacing: textMetrics.spacing(12)) {
+                ServerProfileIcon(profile: profile, glyphSize: 15, side: 30, cornerRadius: 8)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(profile.name)
+                        .font(.system(size: textMetrics.size(14), weight: .semibold))
+                        .lineLimit(1)
+                    HStack(spacing: 4) {
+                        if warnsAboutSecurity {
+                            Image(systemName: "exclamationmark.triangle")
+                                .accessibilityHidden(true)
+                        }
+                        Text(verbatim: profile.hostname)
+                            .lineLimit(1)
+                    }
+                    .font(.system(size: textMetrics.size(11)))
+                    .foregroundStyle(.secondary)
                 }
             }
-            if profile.isBuiltIn && profile.isPresetModified == true {
-                Button("Restore Default Profile", systemImage: "arrow.counterclockwise") {
-                    state.restorePreset(profile)
-                }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(profile.name)
+            .accessibilityValue(summary)
+
+            Spacer(minLength: 0)
+
+            HStack(spacing: 8) {
+                Button("Edit…") { editingProfile = profile }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel("Edit \(profile.name)")
+                Button("Connect") { state.toggleConnection(for: profile) }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityLabel("Connect to \(profile.name)")
             }
-            Divider()
-            Button(role: .destructive) {
-                requestProfileDeletion(profile)
-            } label: {
-                Label("Delete", systemImage: "trash")
+            .controlSize(textMetrics.scale > 1.15 ? .large : .regular)
+            .fixedSize()
+        }
+        .padding(.horizontal, textMetrics.spacing(14))
+        .padding(.vertical, textMetrics.spacing(10))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .ircControlBackground(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            if let themePalette {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(themePalette.border, lineWidth: 1)
+            } else {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Color.primary.opacity(0.08), lineWidth: 1)
             }
+        }
+        .help(summary)
+        .contextMenu {
+            ServerProfileContextMenu(
+                profile: profile,
+                state: state,
+                editingProfile: $editingProfile,
+                ignoresProfile: $ignoresProfile,
+                requestProfileDeletion: requestProfileDeletion
+            )
+        }
+    }
+}
+
+private struct ServerProfileIcon: View {
+    let profile: ServerProfile
+    let glyphSize: CGFloat
+    let side: CGFloat
+    let cornerRadius: CGFloat
+    @Environment(\.ircTextMetrics) private var textMetrics
+    @Environment(\.ircThemePalette) private var themePalette
+
+    var body: some View {
+        let accent = themePalette?.accent ?? Color.accentColor
+        Image(systemName: profile.useTLS ? "lock.shield.fill" : "network")
+            .font(.system(size: textMetrics.size(glyphSize), weight: .medium))
+            .foregroundStyle(profile.useTLS ? accent : Color.secondary)
+            .frame(width: textMetrics.spacing(side), height: textMetrics.spacing(side))
+            .background(
+                accent.opacity(profile.useTLS ? 0.12 : 0.06),
+                in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            )
+            .accessibilityHidden(true)
+    }
+}
+
+private struct ServerProfileContextMenu: View {
+    let profile: ServerProfile
+    @ObservedObject var state: IRCAppState
+    @Binding var editingProfile: ServerProfile?
+    @Binding var ignoresProfile: ServerProfile?
+    let requestProfileDeletion: (ServerProfile) -> Void
+
+    var body: some View {
+        Button("Edit Profile…", systemImage: "pencil") {
+            editingProfile = profile
+        }
+        if !state.ignoredNicknames(for: profile).isEmpty {
+            Button("Show Ignores…", systemImage: "person.slash") {
+                ignoresProfile = profile
+            }
+        }
+        if profile.isBuiltIn && profile.isPresetModified == true {
+            Button("Restore Default Profile", systemImage: "arrow.counterclockwise") {
+                state.restorePreset(profile)
+            }
+        }
+        Divider()
+        Button(role: .destructive) {
+            requestProfileDeletion(profile)
+        } label: {
+            Label("Delete", systemImage: "trash")
         }
     }
 }
@@ -1435,13 +1606,18 @@ private struct ServerProfileFieldRow: View {
     let title: LocalizedStringKey
     let value: String
     let systemImage: String
-    @Environment(\.ircTextMetrics) private var textMetrics
 
     var body: some View {
         ServerProfileDetailRow(systemImage: systemImage) {
             HStack(spacing: 4) {
-                Text(title)
-                    .frame(width: textMetrics.spacing(62), alignment: .trailing)
+                // Sized by the longest label rather than a fixed width, so the
+                // values line up at any text size without clipping a label.
+                ZStack(alignment: .trailing) {
+                    Text("Real name:")
+                        .hidden()
+                        .accessibilityHidden(true)
+                    Text(title)
+                }
                 Text(verbatim: value)
             }
         }
